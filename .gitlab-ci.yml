@@ -23,7 +23,8 @@ stages:
         --cache-to=type=registry,ref=${IMAGE_NAME}:build-cache,mode=max \
         -t ${IMAGE_NAME}:${IMAGE_TAG} \
         --output=type=image,push=true \
-        --builder builder-1
+        --builder builder-1 \
+        -f postgres-appliance/Dockerfile
 
 
 build docker image spilo:
