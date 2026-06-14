@@ -6,24 +6,16 @@ variables:
 stages:
   - build
 
-
 .build-base:
   interruptible: true
   stage: build
-  tags:
-    - buildx
   script:
     - echo "${HARBOR_PASSWORD}" | docker login ${HARBOR_REGISTRY} -u ${HARBOR_USERNAME} --password-stdin
     - |
-      DOCKER_BUILDKIT=1 docker buildx build \
-        ${BUILD_CONTEXT} \
-        ${DOCKERFILE_ARG} \
-        --push \
+      docker build \
         -t ${IMAGE_NAME}:${IMAGE_TAG} \
-        --output=type=image,push=true \
-        --builder builder-1 \
-        -f postgres-appliance/Dockerfile
-
+        -f postgres-appliance/Dockerfile ./postgres-appliance
+      docker push ${IMAGE_NAME}:${IMAGE_TAG}
 
 build docker image spilo:
   extends:
@@ -32,5 +24,4 @@ build docker image spilo:
     - tags
   variables:
     IMAGE_NAME: ${HARBOR_REGISTRY}/titan-images/spilo
-    BUILD_CONTEXT: .
     DOCKERFILE_ARG: ""
