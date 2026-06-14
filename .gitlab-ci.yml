@@ -19,8 +19,6 @@ stages:
         ${BUILD_CONTEXT} \
         ${DOCKERFILE_ARG} \
         --push \
-        --cache-from=type=registry,ref=${IMAGE_NAME}:build-cache \
-        --cache-to=type=registry,ref=${IMAGE_NAME}:build-cache,mode=max \
         -t ${IMAGE_NAME}:${IMAGE_TAG} \
         --output=type=image,push=true \
         --builder builder-1 \
