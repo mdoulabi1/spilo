@@ -1,5 +1,4 @@
 variables:
-  PROJECT_NAME: titan
   SECURE_LOG_LEVEL: error
   IMAGE_TAG: ${CI_COMMIT_TAG}
 
