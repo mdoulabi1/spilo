@@ -123,6 +123,12 @@ function drop_timescaledb() {
     docker_exec "$1" "psql -U postgres -d test_db -c 'DROP EXTENSION timescaledb CASCADE'"
 }
 
+function verify_supported_postgres_binaries() {
+    local container=$1
+
+    docker_exec "$container" 'for version in 12 13 14 15 16 17 18; do test -x "/usr/lib/postgresql/${version}/bin/postgres" || exit 1; done'
+}
+
 function test_inplace_upgrade_wrong_version() {
     docker_exec "$1" "PGVERSION=14 $UPGRADE_SCRIPT 3" 2>&1 | grep 'Upgrade is not required'
 }
@@ -404,6 +410,7 @@ function main() {
     log_info "Waiting for leader..."
     local leader
     leader="$PREFIX$(find_leader "${PREFIX}spilo1")"
+    run_test verify_supported_postgres_binaries "$leader"
     test_spilo "$leader"
 }
 

@@ -2,19 +2,43 @@
 
 import json
 import logging
-import requests
-import requests.exceptions
 import os
 import socket
 import sys
 import time
+from urllib.parse import urlsplit
+
+import requests
+import requests.exceptions
 
 KUBE_SERVICE_DIR = '/var/run/secrets/kubernetes.io/serviceaccount/'
 KUBE_NAMESPACE_FILENAME = KUBE_SERVICE_DIR + 'namespace'
 KUBE_TOKEN_FILENAME = KUBE_SERVICE_DIR + 'token'
 KUBE_CA_CERT = KUBE_SERVICE_DIR + 'ca.crt'
 
-KUBE_API_URL = os.environ.get('KUBERNETES_SERVICE_HOST', 'https://kubernetes.default.svc.cluster.local') + '/api/v1/namespaces'
+def get_kubernetes_api_url():
+    host = os.environ.get('KUBERNETES_SERVICE_HOST', 'kubernetes.default.svc.cluster.local')
+    port = os.environ.get('KUBERNETES_SERVICE_PORT')
+
+    if '://' in host:
+        parsed = urlsplit(host)
+        scheme = parsed.scheme or 'https'
+        hostname = parsed.hostname or parsed.path
+        parsed_port = parsed.port
+    else:
+        scheme = 'https'
+        hostname = host
+        parsed_port = None
+
+    if ':' in hostname and not hostname.startswith('[') and hostname.count(':') > 1:
+        hostname = f'[{hostname}]'
+
+    effective_port = parsed_port or port
+    host_with_port = f'{hostname}:{effective_port}' if effective_port else hostname
+    return f'{scheme}://{host_with_port}/api/v1/namespaces'
+
+
+KUBE_API_URL = get_kubernetes_api_url()
 
 logger = logging.getLogger(__name__)
 
@@ -34,7 +58,7 @@ def read_token():
     return read_first_line(KUBE_TOKEN_FILENAME)
 
 
-def api_patch(namespace, kind, name, entity_name, body):
+def api_patch(namespace, kind, name, entity_name, body, retriable_status_codes=()):
     api_url = '/'.join([KUBE_API_URL, namespace, kind, name])
     count = 0
     while True:
@@ -45,10 +69,10 @@ def api_patch(namespace, kind, name, entity_name, body):
                                    headers={'Content-Type': 'application/strategic-merge-patch+json',
                                             'Authorization': 'Bearer {0}'.format(token)})
                 if r.status_code in range(200, 206):
-                    break
+                    return
                 logger.warning('Unable to change %s: %s', entity_name, r.text)
-                if not (r.status_code in (500, 503, 504) or 'retry-after' in r.headers):
-                    break
+                if not (r.status_code in (500, 503, 504) or r.status_code in retriable_status_codes or 'retry-after' in r.headers):
+                    raise Exception('PATCH {0} failed with status {1}'.format(api_url, r.status_code))
             else:
                 logger.warning('Unable to read Kubernetes authorization token')
         except requests.exceptions.RequestException as e:
@@ -70,9 +94,9 @@ def change_endpoints(namespace, cluster):
     body = json.dumps({'subsets': [{'addresses': [{'ip': ip}],
                                     'ports': [{'name': 'postgresql', 'port': 5432, 'protocol': 'TCP'}]}]})
     try:
-        api_patch(namespace, 'endpoints', cluster, 'service endpoints', body)
-    except Exception:
-        pass
+        api_patch(namespace, 'endpoints', cluster, 'service endpoints', body, retriable_status_codes=(404,))
+    except Exception as e:
+        logger.warning('Unable to change service endpoints: %s', e)
 
 
 def record_role_change(action, new_role, cluster):
