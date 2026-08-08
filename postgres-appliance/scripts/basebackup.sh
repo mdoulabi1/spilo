@@ -1,7 +1,7 @@
 #!/bin/bash
 
 RETRIES=2
-SLOT_NAME=""
+SLOT_NAME="${STANDBY_PRIMARY_SLOT_NAME:-}"
 KEEP_WAL_FAST=""
 
 while getopts ":-:" optchar; do
