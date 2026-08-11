@@ -48,6 +48,11 @@ ARG TIMESCALEDB_TOOLKIT=true
 ARG COMPRESS
 ARG PGOLDVERSIONS="12 13 14 15 16 17"
 ARG WITH_PERL=false
+# Pin one PostgreSQL major version to an exact package build, e.g.
+# --build-arg PG_PIN_VERSION=16 --build-arg PG_PIN_PACKAGE=16.13-1.pgdg22.04+1
+# Leave both empty (default) to install the latest available build, unchanged from today.
+ARG PG_PIN_VERSION=
+ARG PG_PIN_PACKAGE=
 
 ARG DEB_PG_SUPPORTED_VERSIONS="$PGOLDVERSIONS $PGVERSION"
 

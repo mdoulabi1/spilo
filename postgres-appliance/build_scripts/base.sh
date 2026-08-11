@@ -118,8 +118,14 @@ for version in $DEB_PG_SUPPORTED_VERSIONS; do
         EXTRAS+=("timescaledb-2-postgresql-${version}")
     fi
 
+    PG_PACKAGES=()
+    if [ "$version" = "${PG_PIN_VERSION:-}" ] && [ -n "${PG_PIN_PACKAGE:-}" ]; then
+        PG_PACKAGES+=("postgresql-${version}=${PG_PIN_PACKAGE}")
+    fi
+
     # Install PostgreSQL binaries, contrib, plproxy and multiple pl's
     apt-get install --allow-downgrades -y \
+        "${PG_PACKAGES[@]}" \
         "postgresql-${version}-cron" \
         "postgresql-contrib-${version}" \
         "postgresql-${version}-pgextwlist" \
