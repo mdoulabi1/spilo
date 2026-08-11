@@ -46,6 +46,14 @@ else
     done
 fi
 
+# DEB_PG_SUPPORTED_VERSIONS is "$PGOLDVERSIONS $PGVERSION" (set as a Dockerfile ARG). If PGVERSION
+# is also already one of PGOLDVERSIONS's defaults (e.g. building with PGVERSION=16, which is in the
+# default "12 13 14 15 16 17"), that version appears twice and gets fully reprocessed a second time:
+# wasted build time, and at least one non-idempotent step (plain "ln -s", no -f) hard-fails outright
+# on the second pass because the symlink from the first pass already exists. Deduplicate up front,
+# preserving order, so every version in the list below is only ever processed once.
+DEB_PG_SUPPORTED_VERSIONS=$(printf '%s\n' $DEB_PG_SUPPORTED_VERSIONS | awk '!seen[$0]++' | tr '\n' ' ')
+
 if [ "$WITH_PERL" != "true" ]; then
     version=$(apt-cache show perl | sed -n 's/^Version: //p' | sort -rV | head -n 1)
     printf "Priority: standard\nStandards-Version: 3.9.8\nPackage: perl\nMulti-Arch: allowed\nReplaces: perl-base, perl-modules\nVersion: %s\nDescription: perl" "$version" > perl
@@ -240,7 +248,7 @@ done
 if [ "$DEMO" != "true" ]; then
     for version in $DEB_PG_SUPPORTED_VERSIONS; do
         # create postgis symlinks to make it possible to perform update
-        ln -s "postgis-${POSTGIS_VERSION%.*}.so" "/usr/lib/postgresql/${version}/lib/postgis-2.5.so"
+        ln -sf "postgis-${POSTGIS_VERSION%.*}.so" "/usr/lib/postgresql/${version}/lib/postgis-2.5.so"
     done
 fi
 
