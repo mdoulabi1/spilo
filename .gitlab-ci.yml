@@ -12,6 +12,7 @@ stages:
     - echo "${HARBOR_PASSWORD}" | docker login ${HARBOR_REGISTRY} -u ${HARBOR_USERNAME} --password-stdin
     - |
       docker build \
+        ${DOCKERFILE_ARG} \
         -t ${IMAGE_NAME}:${IMAGE_TAG} \
         -f postgres-appliance/Dockerfile ./postgres-appliance
       docker push ${IMAGE_NAME}:${IMAGE_TAG}
