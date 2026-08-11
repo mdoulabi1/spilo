@@ -70,6 +70,30 @@ sed -ri 's/#(create_main_cluster) .*$/\1 = false/' /etc/postgresql-common/create
 
 for version in $DEB_PG_SUPPORTED_VERSIONS; do
     sed -i "s/ main.*$/ main $version/g" /etc/apt/sources.list.d/pgdg.list
+
+    # A pinned minor version (PG_PIN_VERSION/PG_PIN_PACKAGE) is usually no longer served by the
+    # live apt.postgresql.org repo, which only keeps the latest build of each package, so pull it
+    # from PGDG's own archive instead. Inline "pkg=version" on the apt-get install command line is
+    # NOT enough to make this stick: when other requested packages (postgresql-*-contrib and friends)
+    # resolve to the newest core version by default, apt's problem resolver can silently re-target
+    # the explicitly pinned package back to that newest version and only fail on whichever dependent
+    # package can't tolerate the substitution (verified: this reproduced with plpython3/pltcl demanding
+    # exactly the pinned version while core silently resolved to latest instead). An apt preferences
+    # pin (Pin-Priority > 1000, which apt-preferences(5) documents as forcing an install even if it is
+    # a downgrade) changes the package's Candidate version itself, so every package in this source
+    # family resolves to the pinned build consistently from the start. Verified working end-to-end
+    # against a live apt-archive.postgresql.org mirror before this was written.
+    if [ "$version" = "${PG_PIN_VERSION:-}" ] && [ -n "${PG_PIN_PACKAGE:-}" ]; then
+        DISTRIB_CODENAME=$(sed -n 's/DISTRIB_CODENAME=//p' /etc/lsb-release)
+        echo "deb https://apt-archive.postgresql.org/pub/repos/apt ${DISTRIB_CODENAME}-pgdg-archive main" \
+            > /etc/apt/sources.list.d/pgdg-archive.list
+        cat > /etc/apt/preferences.d/pg-pin.pref << EOF
+Package: postgresql-${version} postgresql-plpython3-${version} postgresql-pltcl-${version} postgresql-plperl-${version} postgresql-server-dev-${version}
+Pin: version ${PG_PIN_PACKAGE}
+Pin-Priority: 1001
+EOF
+    fi
+
     apt-get update
 
     if [ "$DEMO" != "true" ]; then
@@ -109,23 +133,23 @@ for version in $DEB_PG_SUPPORTED_VERSIONS; do
         if [ "$WITH_PERL" = "true" ]; then
             EXTRAS+=("postgresql-plperl-${version}")
         fi
-
     fi
 
-    if [ "${TIMESCALEDB_APACHE_ONLY}" = "true" ]; then
+    # TimescaleDB ships from its own third-party repo (packagecloud.io/timescale), independently
+    # versioned from PGDG, and its latest build always requires the latest core postgresql-$version.
+    # That is incompatible with pinning core to an older minor, and apt-archive.postgresql.org does
+    # not carry TimescaleDB builds, so skip it for the pinned version rather than guess a matching one.
+    if [ "$version" = "${PG_PIN_VERSION:-}" ] && [ -n "${PG_PIN_PACKAGE:-}" ]; then
+        echo "NOTE: skipping TimescaleDB for postgresql-${version}: pinned to ${PG_PIN_PACKAGE}, incompatible with latest TimescaleDB build"
+    elif [ "${TIMESCALEDB_APACHE_ONLY}" = "true" ]; then
         EXTRAS+=("timescaledb-2-oss-postgresql-${version}")
     else
         EXTRAS+=("timescaledb-2-postgresql-${version}")
     fi
 
-    PG_PACKAGES=()
-    if [ "$version" = "${PG_PIN_VERSION:-}" ] && [ -n "${PG_PIN_PACKAGE:-}" ]; then
-        PG_PACKAGES+=("postgresql-${version}=${PG_PIN_PACKAGE}")
-    fi
-
     # Install PostgreSQL binaries, contrib, plproxy and multiple pl's
     apt-get install --allow-downgrades -y \
-        "${PG_PACKAGES[@]}" \
+        "postgresql-${version}" \
         "postgresql-${version}-cron" \
         "postgresql-contrib-${version}" \
         "postgresql-${version}-pgextwlist" \
@@ -210,7 +234,7 @@ sed -i "s/ main.*$/ main/g" /etc/apt/sources.list.d/pgdg.list
 apt-get update
 apt-get install -y postgresql postgresql-server-dev-all postgresql-all libpq-dev
 for version in $DEB_PG_SUPPORTED_VERSIONS; do
-    apt-get install -y "postgresql-server-dev-${version}"
+    apt-get install --allow-downgrades -y "postgresql-server-dev-${version}"
 done
 
 if [ "$DEMO" != "true" ]; then
