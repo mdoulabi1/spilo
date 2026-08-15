@@ -76,6 +76,18 @@ apt-get install -y \
 # forbid creation of a main cluster when package is installed
 sed -ri 's/#(create_main_cluster) .*$/\1 = false/' /etc/postgresql-common/createcluster.conf
 
+if { [ -n "${TIMESCALEDB_EXTENSION_PIN_PACKAGE:-}" ] && [ -z "${TIMESCALEDB_LOADER_PIN_PACKAGE:-}" ]; } || \
+   { [ -z "${TIMESCALEDB_EXTENSION_PIN_PACKAGE:-}" ] && [ -n "${TIMESCALEDB_LOADER_PIN_PACKAGE:-}" ]; }; then
+    echo "TIMESCALEDB_EXTENSION_PIN_PACKAGE and TIMESCALEDB_LOADER_PIN_PACKAGE must be set together" >&2
+    exit 1
+fi
+
+if [ -n "${TIMESCALEDB_EXTENSION_PIN_PACKAGE:-}" ] && \
+   { [ -z "${PG_PIN_VERSION:-}" ] || [ -z "${PG_PIN_PACKAGE:-}" ]; }; then
+    echo "TimescaleDB package pins require PG_PIN_VERSION and PG_PIN_PACKAGE" >&2
+    exit 1
+fi
+
 for version in $DEB_PG_SUPPORTED_VERSIONS; do
     sed -i "s/ main.*$/ main $version/g" /etc/apt/sources.list.d/pgdg.list
 
@@ -143,12 +155,29 @@ EOF
         fi
     fi
 
-    # TimescaleDB ships from its own third-party repo (packagecloud.io/timescale), independently
-    # versioned from PGDG, and its latest build always requires the latest core postgresql-$version.
-    # That is incompatible with pinning core to an older minor, and apt-archive.postgresql.org does
-    # not carry TimescaleDB builds, so skip it for the pinned version rather than guess a matching one.
+    # TimescaleDB ships from packagecloud.io/timescale independently of PGDG. Its latest package
+    # follows the latest PG minor, so an older pinned PG minor needs an explicitly compatible
+    # extension and loader pair instead of resolving either package to latest.
     if [ "$version" = "${PG_PIN_VERSION:-}" ] && [ -n "${PG_PIN_PACKAGE:-}" ]; then
-        echo "NOTE: skipping TimescaleDB for postgresql-${version}: pinned to ${PG_PIN_PACKAGE}, incompatible with latest TimescaleDB build"
+        if [ -n "${TIMESCALEDB_EXTENSION_PIN_PACKAGE:-}" ]; then
+            if [ "${TIMESCALEDB_APACHE_ONLY}" = "true" ]; then
+                TIMESCALEDB_EXTENSION_PACKAGE="timescaledb-2-oss-postgresql-${version}"
+            else
+                TIMESCALEDB_EXTENSION_PACKAGE="timescaledb-2-postgresql-${version}"
+            fi
+            TIMESCALEDB_LOADER_PACKAGE="timescaledb-2-loader-postgresql-${version}"
+
+            apt-cache policy "$TIMESCALEDB_EXTENSION_PACKAGE" "$TIMESCALEDB_LOADER_PACKAGE"
+            apt-get -s install --allow-downgrades \
+                "postgresql-${version}" \
+                "${TIMESCALEDB_EXTENSION_PACKAGE}=${TIMESCALEDB_EXTENSION_PIN_PACKAGE}" \
+                "${TIMESCALEDB_LOADER_PACKAGE}=${TIMESCALEDB_LOADER_PIN_PACKAGE}"
+
+            EXTRAS+=("${TIMESCALEDB_EXTENSION_PACKAGE}=${TIMESCALEDB_EXTENSION_PIN_PACKAGE}"
+                     "${TIMESCALEDB_LOADER_PACKAGE}=${TIMESCALEDB_LOADER_PIN_PACKAGE}")
+        else
+            echo "NOTE: skipping TimescaleDB for postgresql-${version}: pinned to ${PG_PIN_PACKAGE} without compatible TimescaleDB package pins"
+        fi
     elif [ "${TIMESCALEDB_APACHE_ONLY}" = "true" ]; then
         EXTRAS+=("timescaledb-2-oss-postgresql-${version}")
     else
