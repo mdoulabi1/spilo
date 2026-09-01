@@ -55,7 +55,22 @@ WALG_ENV_DIR="${WALG_ENV_DIR:-$WALE_ENV_DIR}"
 if [ "$DEMO" = "true" ]; then
     python3 /scripts/configure_spilo.py patroni pgqd certificate pam-oauth2
 elif python3 /scripts/configure_spilo.py all; then
-    CMD="/scripts/patroni_wait.sh -t 3600 -- envdir $WALG_ENV_DIR /scripts/postgres_backup.sh $PGDATA"
+    # customization: the upstream initial-backup wrapper always waits
+    # for this instance to become "primary" via patroni_wait.sh before running
+    # postgres_backup.sh. That hard-codes a primary-only backup topology and
+    # never completes (it times out after 3600s) on a cluster that is
+    # standby-only or otherwise never expected to hold primary on this Pod.
+    # When WALG_BACKUP_FROM_REPLICA=true, do not wait for primary at all --
+    # just wait for PostgreSQL to accept connections and let
+    # postgres_backup.sh decide (it already checks pg_is_in_recovery() and
+    # enforces the configured backup-source policy; see postgres_backup.sh
+    # and docs/pitr-backup-topology.md for the full rationale and
+    # multi-replica caveats).
+    if [ "$WALG_BACKUP_FROM_REPLICA" = "true" ]; then
+        CMD="/scripts/wait_pg_ready.sh -t 3600 -- envdir $WALG_ENV_DIR /scripts/postgres_backup.sh $PGDATA"
+    else
+        CMD="/scripts/patroni_wait.sh -t 3600 --role primary -- envdir $WALG_ENV_DIR /scripts/postgres_backup.sh $PGDATA"
+    fi
     if [ "$(id -u)" = "0" ]; then
         su postgres -c "PATH=$PATH $CMD" &
     else

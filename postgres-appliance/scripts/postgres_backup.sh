@@ -23,6 +23,33 @@ else
     log "ERROR: Recovery state unknown: $IN_RECOVERY" && exit 1
 fi
 
+# customization: single-producer guard for replica/standby backups.
+#
+# WALG_BACKUP_FROM_REPLICA=true only answers "is a non-primary instance
+# allowed to back up at all?". It has no concept of *which* non-primary
+# instance should do it. If a cluster has more than one replica (or a
+# standby_leader plus one or more cascading standbys) and all of them carry
+# WALG_BACKUP_FROM_REPLICA=true, every single one of them independently
+# satisfies the recovery-state check above and would run "wal-g backup-push"
+# concurrently against the *same* WAL-G repository -- multiple full base
+# backups racing each other, multiplying network/disk/CPU load and making
+# retention (wal-g delete before FIND_FULL) reason about overlapping runs.
+#
+# WALG_BACKUP_POD_ORDINAL restricts the replica/standby backup to exactly one
+# Kubernetes Pod, identified by its StatefulSet ordinal suffix (the trailing
+# "-N" in the Pod's hostname, e.g. "chat-pg-1" -> ordinal "1"). Leave it unset
+# for a single-instance replica/standby (the common case), or when
+# WALG_BACKUP_FROM_REPLICA is not "true" (this guard only applies to the
+# replica/standby backup path).
+if [[ "$WALG_BACKUP_FROM_REPLICA" == "true" && -n "$WALG_BACKUP_POD_ORDINAL" ]]; then
+    THIS_ORDINAL="${HOSTNAME##*-}"
+    if [[ "$THIS_ORDINAL" != "$WALG_BACKUP_POD_ORDINAL" ]]; then
+        log "Not the designated backup replica/standby (this pod ordinal=$THIS_ORDINAL," \
+            "designated=$WALG_BACKUP_POD_ORDINAL), not running backup"
+        exit 0
+    fi
+fi
+
 export WALG_COMPRESSION_METHOD="${WALG_BACKUP_COMPRESSION_METHOD:-$WALE_BACKUP_COMPRESSION_METHOD}"
 export PGHOST=/var/run/postgresql
 
