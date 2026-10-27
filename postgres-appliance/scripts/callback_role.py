@@ -44,6 +44,10 @@ logger = logging.getLogger(__name__)
 
 LABEL = os.environ.get("KUBERNETES_ROLE_LABEL", 'spilo-role')
 LEADER_LABEL_VALUE = os.environ.get("KUBERNETES_LEADER_LABEL_VALUE", 'master')
+# Patroni 4 reports the leader as "primary" and older versions as "master". The configured
+# value above usually does not reach this script because Patroni runs callbacks with a
+# stripped environment, so match all of them or the master endpoint is never moved.
+LEADER_ROLES = {LEADER_LABEL_VALUE, 'master', 'primary'}
 
 
 def read_first_line(filename):
@@ -103,7 +107,7 @@ def record_role_change(action, new_role, cluster):
     new_role = None if action == 'on_stop' else new_role
     logger.debug("Changing the pod's role to %s", new_role)
     pod_namespace = os.environ.get('POD_NAMESPACE', read_first_line(KUBE_NAMESPACE_FILENAME)) or 'default'
-    if new_role == LEADER_LABEL_VALUE:
+    if new_role in LEADER_ROLES:
         change_endpoints(pod_namespace, cluster)
     change_pod_role_label(pod_namespace, new_role)
 
