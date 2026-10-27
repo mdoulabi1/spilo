@@ -10,6 +10,7 @@ from urllib.parse import urlsplit
 
 import requests
 import requests.exceptions
+import yaml
 
 KUBE_SERVICE_DIR = '/var/run/secrets/kubernetes.io/serviceaccount/'
 KUBE_NAMESPACE_FILENAME = KUBE_SERVICE_DIR + 'namespace'
@@ -48,6 +49,11 @@ LEADER_LABEL_VALUE = os.environ.get("KUBERNETES_LEADER_LABEL_VALUE", 'master')
 # value above usually does not reach this script because Patroni runs callbacks with a
 # stripped environment, so match all of them or the master endpoint is never moved.
 LEADER_ROLES = {LEADER_LABEL_VALUE, 'master', 'primary'}
+# Patroni runs callbacks with a stripped environment (see runit/patroni/run), so the
+# backup member is recognised by its Patroni tag instead of an environment variable
+PATRONI_CONFIG_FILE = '/home/postgres/postgres.yml'
+BACKUP_MEMBER_TAG = 'spilo_backup_member'
+BACKUP_MEMBER_LABEL_VALUE = 'backup'
 
 
 def read_first_line(filename):
@@ -103,8 +109,21 @@ def change_endpoints(namespace, cluster):
         logger.warning('Unable to change service endpoints: %s', e)
 
 
+def is_backup_member():
+    try:
+        with open(PATRONI_CONFIG_FILE) as f:
+            config = yaml.safe_load(f) or {}
+    except (IOError, yaml.YAMLError) as e:
+        logger.warning('Unable to read %s: %r', PATRONI_CONFIG_FILE, e)
+        return False
+    return bool((config.get('tags') or {}).get(BACKUP_MEMBER_TAG))
+
+
 def record_role_change(action, new_role, cluster):
     new_role = None if action == 'on_stop' else new_role
+    # the operator's backup member must never be selected by the replica service
+    if new_role == 'replica' and is_backup_member():
+        new_role = BACKUP_MEMBER_LABEL_VALUE
     logger.debug("Changing the pod's role to %s", new_role)
     pod_namespace = os.environ.get('POD_NAMESPACE', read_first_line(KUBE_NAMESPACE_FILENAME)) or 'default'
     if new_role in LEADER_ROLES:

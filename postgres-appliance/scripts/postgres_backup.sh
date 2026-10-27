@@ -13,10 +13,21 @@ log "I was called as: $0 $*"
 readonly PGDATA=$1
 DAYS_TO_RETAIN=$BACKUP_NUM_TO_RETAIN
 
+# customization: dedicated backup member.
+#
+# The postgres-operator can run a backup member, an extra pod that only takes
+# backups (SPILO_BACKUP_MEMBER=true). While Patroni reports it running, every
+# other member leaves base backups to it. The backup member keeps backing up
+# even after an admin allowed it to become the primary in an emergency.
+if [[ "$SPILO_BACKUP_MEMBER" != "true" ]] && "$(dirname "$0")/backup_member_running.py"; then
+    log "A backup member is running, leaving base backups to it"
+    exit 0
+fi
+
 IN_RECOVERY=$(psql -tXqAc "select pg_catalog.pg_is_in_recovery()")
 readonly IN_RECOVERY
 if [[ $IN_RECOVERY == "f" ]]; then
-    [[ "$WALG_BACKUP_FROM_REPLICA" == "true" ]] && log "Cluster is not in recovery, not running backup" && exit 0
+    [[ "$WALG_BACKUP_FROM_REPLICA" == "true" && "$SPILO_BACKUP_MEMBER" != "true" ]] && log "Cluster is not in recovery, not running backup" && exit 0
 elif [[ $IN_RECOVERY == "t" ]]; then
     [[ "$WALG_BACKUP_FROM_REPLICA" != "true" ]] && log "Cluster is in recovery, not running backup" && exit 0
 else
