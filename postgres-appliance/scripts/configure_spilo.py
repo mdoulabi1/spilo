@@ -1191,6 +1191,9 @@ def main():
             write_patroni_config(config, args['force'])
             adjust_owner(PATRONI_CONFIG_FILE, gid=-1)
             link_runit_service(placeholders, 'patroni')
+            # the postgres-operator sets this on its backup member when backupMember.autoPromotion is on
+            if str(placeholders.get('BACKUP_MEMBER_AUTO_PROMOTION', '')).lower() == 'true':
+                link_runit_service(placeholders, 'backup-member-watchdog')
             pg_socket_dir = '/run/postgresql'
             if not os.path.exists(pg_socket_dir):
                 os.makedirs(pg_socket_dir)
