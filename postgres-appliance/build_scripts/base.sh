@@ -88,6 +88,28 @@ if [ -n "${TIMESCALEDB_EXTENSION_PIN_PACKAGE:-}" ] && \
     exit 1
 fi
 
+# PGDG publishes every PostGIS 3.x release under the same package name (postgresql-N-postgis-3),
+# so an unpinned install silently moves to the newest minor, whose files land in
+# contrib/postgis-<new minor> while POSTGIS_VERSION still names the old one. The -scripts
+# dependency is unversioned, so inline "pkg=version" could still pull newer scripts; an apt
+# preferences pin keeps both packages of every major on the same build. The archive source keeps
+# the build working after the live repo drops that build.
+if [ "$DEMO" != "true" ] && [ -n "${POSTGIS_PIN_PACKAGE:-}" ]; then
+    case "$POSTGIS_PIN_PACKAGE" in
+        "$POSTGIS_VERSION".*) ;;
+        *) echo "POSTGIS_PIN_PACKAGE=$POSTGIS_PIN_PACKAGE does not belong to POSTGIS_VERSION=$POSTGIS_VERSION" >&2
+           exit 1 ;;
+    esac
+    DISTRIB_CODENAME=$(sed -n 's/DISTRIB_CODENAME=//p' /etc/lsb-release)
+    echo "deb https://apt-archive.postgresql.org/pub/repos/apt ${DISTRIB_CODENAME}-pgdg-archive main" \
+        > /etc/apt/sources.list.d/pgdg-archive.list
+    cat > /etc/apt/preferences.d/postgis-pin.pref << EOF
+Package: postgresql-*-postgis-${POSTGIS_VERSION%.*} postgresql-*-postgis-${POSTGIS_VERSION%.*}-scripts
+Pin: version ${POSTGIS_PIN_PACKAGE}
+Pin-Priority: 1001
+EOF
+fi
+
 for version in $DEB_PG_SUPPORTED_VERSIONS; do
     sed -i "s/ main.*$/ main $version/g" /etc/apt/sources.list.d/pgdg.list
 
@@ -276,6 +298,12 @@ done
 
 if [ "$DEMO" != "true" ]; then
     for version in $DEB_PG_SUPPORTED_VERSIONS; do
+        if [ ! -d "/usr/share/postgresql/${version}/contrib/postgis-${POSTGIS_VERSION}" ]; then
+            echo "PostGIS ${POSTGIS_VERSION} is not installed for PostgreSQL ${version}; installed package:" \
+                 "$(dpkg-query -W -f='${Version}' "postgresql-${version}-postgis-${POSTGIS_VERSION%.*}" 2>/dev/null)." \
+                 "Set POSTGIS_VERSION/POSTGIS_PIN_PACKAGE to one PostGIS minor." >&2
+            exit 1
+        fi
         # create postgis symlinks to make it possible to perform update
         ln -sf "postgis-${POSTGIS_VERSION%.*}.so" "/usr/lib/postgresql/${version}/lib/postgis-2.5.so"
     done

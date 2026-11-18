@@ -55,6 +55,9 @@ ARG PG_PIN_VERSION=
 ARG PG_PIN_PACKAGE=
 ARG TIMESCALEDB_EXTENSION_PIN_PACKAGE=
 ARG TIMESCALEDB_LOADER_PIN_PACKAGE=
+# Exact PGDG build of PostGIS ${POSTGIS_VERSION} for every PG major. postgresql-N-postgis-3 always
+# resolves to the newest PostGIS (3.7 broke the build); empty = latest, which then must match POSTGIS_VERSION.
+ARG POSTGIS_PIN_PACKAGE=3.6.4+dfsg-2.pgdg22.04+1
 
 ARG DEB_PG_SUPPORTED_VERSIONS="$PGOLDVERSIONS $PGVERSION"
 
